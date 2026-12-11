@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Audit Logs & CSV Export | PHISING_URL_DETECTOR</title>
+  <link rel="stylesheet" href="public/style.css" />
+</head>
+<body>
+  <div id="page-content">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">URL Scan History (MongoDB UrlScan)</div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-sm" id="btn-export-scans-csv">Export Scans CSV</button>
+          <button class="btn btn-sm" id="btn-refresh-history">Refresh</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>URL</th>
+              <th>Hostname</th>
+              <th>Risk</th>
+              <th>Verdict</th>
+              <th>Analyst</th>
+            </tr>
+          </thead>
+          <tbody id="history-scans-body">
+            <tr><td colspan="6" class="text-muted">Loading URL scan records...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Anonymized Password Audit Logs (MongoDB AuditLog)</div>
+        <button class="btn btn-sm" id="btn-export-audits-csv">Export Audits CSV</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Length</th>
+              <th>Entropy</th>
+              <th>Rating</th>
+              <th>Est. Crack Time</th>
+              <th>Breach Hits</th>
+            </tr>
+          </thead>
+          <tbody id="history-audits-body">
+            <tr><td colspan="6" class="text-muted">Loading password audit logs...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script src="public/app.js"></script>
+  <script>
+    SOC.renderShell('Database Audit Logs & CSV Export', 'history.html');
+
+    let cachedScans = [];
+    let cachedAudits = [];
+
+    function downloadCsv(filename, rows) {
+      if (!rows.length) return SOC.toast('No records to export', true);
+      const headers = Object.keys(rows[0]);
+      const csvLines = [
+        headers.join(','),
+        ...rows.map(r =>
+          headers.map(h => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(',')
+        )
+      ];
+      const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      SOC.toast(`Exported ${filename}`);
+    }
+
+    async function loadHistory() {
+      try {
+        const [scansRes, auditsRes] = await Promise.all([
+          fetch('/api/scans'),
+          fetch('/api/audits')
+        ]);
+        const scansData = await scansRes.json();
+        const auditsData = await auditsRes.json();
+
+        cachedScans = scansData.scans || [];
+        cachedAudits = auditsData.logs || [];
+
+        const scansBody = document.getElementById('history-scans-body');
+        if (!cachedScans.length) {
+          scansBody.innerHTML = '<tr><td colspan="6" class="text-muted">No URL scans in database.</td></tr>';
+        } else {
+          scansBody.innerHTML = cachedScans.map(s => `
+            <tr>
+              <td class="mono text-muted" style="font-size:12px;">${new Date(s.createdAt).toLocaleString()}</td>
+              <td class="mono" style="max-width:280px; word-break:break-all;">${SOC.escapeHtml(s.url)}</td>
+              <td class="mono">${SOC.escapeHtml(s.hostname)}</td>
+              <td class="mono">${s.riskScore}/100</td>
+              <td><span class="badge ${SOC.badgeClass(s.verdict)}">${SOC.escapeHtml(s.verdict)}</span></td>
+              <td class="text-muted">${SOC.escapeHtml(s.scannedBy)}</td>
+            </tr>
+          `).join('');
+        }
+
+        const auditsBody = document.getElementById('history-audits-body');
+        if (!cachedAudits.length) {
+          auditsBody.innerHTML = '<tr><td colspan="6" class="text-muted">No anonymized password audits logged.</td></tr>';
+        } else {
+          auditsBody.innerHTML = cachedAudits.map(a => `
+            <tr>
+              <td class="mono text-muted" style="font-size:12px;">${new Date(a.createdAt).toLocaleString()}</td>
+              <td class="mono">${a.length} chars</td>
+              <td class="mono text-cyan">${a.entropyBits} bits</td>
+              <td><span class="badge ${SOC.badgeClass(a.strengthLabel)}">${SOC.escapeHtml(a.strengthLabel)}</span></td>
+              <td class="mono">${SOC.escapeHtml(a.crackTimeEstimate)}</td>
+              <td class="mono ${a.breachedCount > 0 ? 'text-red' : 'text-green'}">${a.breachedCount}</td>
+            </tr>
+          `).join('');
+        }
+      } catch (err) {
+        SOC.toast(err.message, true);
+      }
+    }
+
+    document.getElementById('btn-refresh-history').addEventListener('click', loadHistory);
+
+    document.getElementById('btn-export-scans-csv').addEventListener('click', () => {
+      downloadCsv(
+        'phishing_url_scans.csv',
+        cachedScans.map(s => ({
+          timestamp: s.createdAt,
+          url: s.url,
+          hostname: s.hostname,
+          riskScore: s.riskScore,
+          verdict: s.verdict,
+          scannedBy: s.scannedBy
+        }))
+      );
+    });
+
+    document.getElementById('btn-export-audits-csv').addEventListener('click', () => {
+      downloadCsv(
+        'password_entropy_audits.csv',
+        cachedAudits.map(a => ({
+          timestamp: a.createdAt,
+          length: a.length,
+          entropyBits: a.entropyBits,
+          strengthLabel: a.strengthLabel,
+          crackTimeEstimate: a.crackTimeEstimate,
+          breachedCount: a.breachedCount
+        }))
+      );
+    });
+
+    loadHistory();
+  </script>
+</body>
+</html>

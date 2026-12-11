@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Analyst Auth (JWT) | PHISING_URL_DETECTOR</title>
+  <link rel="stylesheet" href="public/style.css" />
+</head>
+<body>
+  <div id="page-content">
+    <div id="active-session-banner" class="card" style="display:none; border-color: rgba(16,185,129,0.45);">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div>
+          <span class="badge badge-safe">AUTHENTICATED SESSION</span>
+          <span id="session-details" style="margin-left:10px;"></span>
+        </div>
+        <button class="btn btn-danger btn-sm" id="banner-logout-btn">Terminate Session</button>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">SOC Analyst Login</div>
+          <span class="badge badge-info">JWT HS256</span>
+        </div>
+        <form id="login-form">
+          <div class="form-group">
+            <label class="form-label">Analyst Email</label>
+            <input type="email" id="login-email" class="input" placeholder="analyst@soc-domain.local" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Password</label>
+            <input type="password" id="login-password" class="input" placeholder="••••••••••••" required />
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Sign In to Command Center</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Register New Analyst</div>
+          <span class="badge badge-safe">RBAC ENABLED</span>
+        </div>
+        <form id="register-form">
+          <div class="form-group">
+            <label class="form-label">Analyst Callsign / Username</label>
+            <input type="text" id="reg-username" class="input" minlength="3" maxlength="32" placeholder="sec_warden" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Email Address</label>
+            <input type="email" id="reg-email" class="input" placeholder="warden@soc-domain.local" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">SOC Role</label>
+            <select id="reg-role" class="select">
+              <option value="SOC Analyst">SOC Analyst</option>
+              <option value="Senior Investigator">Senior Investigator</option>
+              <option value="Threat Hunter">Threat Hunter</option>
+              <option value="Admin">Admin</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Password (min 8 chars)</label>
+            <input type="password" id="reg-password" class="input" minlength="8" placeholder="Create strong password" required />
+          </div>
+          <button type="submit" class="btn" style="width:100%;">Create Analyst Account</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script src="public/app.js"></script>
+  <script>
+    SOC.renderShell('Analyst Authentication', 'login.html');
+
+    function checkSessionBanner() {
+      const user = SOC.getUser();
+      const banner = document.getElementById('active-session-banner');
+      if (user && SOC.getToken()) {
+        banner.style.display = 'block';
+        document.getElementById('session-details').innerHTML =
+          `Signed in as <strong>${SOC.escapeHtml(user.username)}</strong> (${SOC.escapeHtml(user.email)}) — Role: <span class="mono text-cyan">${SOC.escapeHtml(user.role)}</span>`;
+      }
+    }
+
+    document.getElementById('banner-logout-btn')?.addEventListener('click', () => {
+      SOC.clearSession();
+      SOC.toast('Session terminated');
+      setTimeout(() => location.reload(), 400);
+    });
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: document.getElementById('login-email').value.trim(),
+            password: document.getElementById('login-password').value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Authentication failed');
+
+        SOC.setSession(data.token, data.user);
+        SOC.toast(`Welcome back, ${data.user.username}`);
+        setTimeout(() => (window.location.href = 'index.html'), 600);
+      } catch (err) {
+        SOC.toast(err.message, true);
+      }
+    });
+
+    document.getElementById('register-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: document.getElementById('reg-username').value.trim(),
+            email: document.getElementById('reg-email').value.trim(),
+            role: document.getElementById('reg-role').value,
+            password: document.getElementById('reg-password').value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Registration failed');
+
+        SOC.setSession(data.token, data.user);
+        SOC.toast('Analyst account created & signed in');
+        setTimeout(() => (window.location.href = 'index.html'), 600);
+      } catch (err) {
+        SOC.toast(err.message, true);
+      }
+    });
+
+    checkSessionBanner();
+  </script>
+</body>
+</html>

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SOC Command Dashboard | PHISING_URL_DETECTOR</title>
+  <!-- Removed 'public/' prefix because Express serves the 'public' directory as root -->
+  <link rel="stylesheet" href="public/style.css" />
+</head>
+<body>
+  <div id="page-content">
+    <div class="grid-4">
+      <div class="stat-card">
+        <div class="stat-label">Total URLs Scanned</div>
+        <div class="stat-value text-cyan" id="stat-total">0</div>
+        <div class="stat-sub">Persisted in MongoDB</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Phishing Detected</div>
+        <div class="stat-value text-red" id="stat-phishing">0</div>
+        <div class="stat-sub">High-risk heuristic triggers</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Suspicious URLs</div>
+        <div class="stat-value text-amber" id="stat-suspicious">0</div>
+        <div class="stat-sub">Queued for analyst review</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Open SOC Incidents</div>
+        <div class="stat-value text-green" id="stat-incidents">0</div>
+        <div class="stat-sub" id="stat-rules-sub">Active rules: 0</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Quick URL Threat Triage</div>
+        <span class="mono text-muted" style="font-size:12px;">Real-time Heuristic Engine</span>
+      </div>
+      <form id="quick-scan-form" style="display:flex; gap:10px; flex-wrap:wrap;">
+        <input
+          type="text"
+          id="quick-url-input"
+          class="input mono"
+          style="flex:1; min-width:260px;"
+          placeholder="Enter suspicious URL (e.g., http://paypa1-security.com/login-verify)"
+          required
+        />
+        <button type="submit" class="btn btn-primary" id="quick-scan-btn">Analyze URL</button>
+      </form>
+      <div id="quick-scan-result" style="margin-top:14px;"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Recent URL Scans</div>
+          <a href="history.html" class="btn btn-sm">View Full Log</a>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Hostname</th>
+                <th>Score</th>
+                <th>Verdict</th>
+                <th>Analyst</th>
+              </tr>
+            </thead>
+            <tbody id="recent-scans-body">
+              <tr><td colspan="4" class="text-muted">Loading telemetry...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Active Phishing Incidents</div>
+          <a href="incident-board.html" class="btn btn-sm">Triage Board</a>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Ticket</th>
+                <th>Title</th>
+                <th>Severity</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="recent-incidents-body">
+              <tr><td colspan="4" class="text-muted">Loading incidents...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Removed 'public/' prefix -->
+  <script src="public/app.js"></script>
+  <script>
+    SOC.renderShell('SOC Command Dashboard', 'index.html');
+
+    // Automatically route to Express backend on port 3000 if viewed via Live Server (:5500)
+    const API_BASE = window.location.port === '5500' ? 'http://localhost:3000' : '';
+
+    async function loadDashboard() {
+      try {
+        const res = await fetch(`${API_BASE}/api/dashboard/stats`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to load dashboard');
+
+        const m = data.metrics;
+        document.getElementById('stat-total').textContent = m.totalScans;
+        document.getElementById('stat-phishing').textContent = m.phishingCount;
+        document.getElementById('stat-suspicious').textContent = m.suspiciousCount;
+        document.getElementById('stat-incidents').textContent = m.openIncidents;
+        document.getElementById('stat-rules-sub').textContent = `Active rules: ${m.activeRules} | Safe URLs: ${m.safeCount}`;
+
+        const scansBody = document.getElementById('recent-scans-body');
+        if (!data.recentScans.length) {
+          scansBody.innerHTML = '<tr><td colspan="4" class="text-muted">No URL scans recorded yet.</td></tr>';
+        } else {
+          scansBody.innerHTML = data.recentScans.map(s => `
+            <tr>
+              <td class="mono">${SOC.escapeHtml(s.hostname)}</td>
+              <td class="mono">${s.riskScore}/100</td>
+              <td><span class="badge ${SOC.badgeClass(s.verdict)}">${SOC.escapeHtml(s.verdict)}</span></td>
+              <td class="text-muted">${SOC.escapeHtml(s.scannedBy)}</td>
+            </tr>
+          `).join('');
+        }
+
+        const incBody = document.getElementById('recent-incidents-body');
+        if (!data.recentIncidents.length) {
+          incBody.innerHTML = '<tr><td colspan="4" class="text-muted">No incident tickets reported.</td></tr>';
+        } else {
+          incBody.innerHTML = data.recentIncidents.map(i => `
+            <tr>
+              <td class="mono text-cyan">${SOC.escapeHtml(i.ticketId)}</td>
+              <td>${SOC.escapeHtml(i.title)}</td>
+              <td><span class="badge ${SOC.badgeClass(i.severity)}">${SOC.escapeHtml(i.severity)}</span></td>
+              <td><span class="badge ${SOC.badgeClass(i.status)}">${SOC.escapeHtml(i.status)}</span></td>
+            </tr>
+          `).join('');
+        }
+      } catch (err) {
+        SOC.toast('Backend offline or unreachable: ' + err.message, true);
+        document.getElementById('recent-scans-body').innerHTML = '<tr><td colspan="4" class="text-red">Failed to connect to API. Ensure node server.js is running.</td></tr>';
+        document.getElementById('recent-incidents-body').innerHTML = '<tr><td colspan="4" class="text-red">Failed to connect to API.</td></tr>';
+      }
+    }
+
+    document.getElementById('quick-scan-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const url = document.getElementById('quick-url-input').value.trim();
+      const box = document.getElementById('quick-scan-result');
+      const btn = document.getElementById('quick-scan-btn');
+
+      btn.disabled = true;
+      btn.textContent = 'Scanning...';
+      box.innerHTML = '<span class="text-muted">Running heuristic inspection...</span>';
+
+      try {
+        const res = await fetch(`${API_BASE}/api/scan/url`, {
+          method: 'POST',
+          headers: SOC.authHeaders(),
+          body: JSON.stringify({ url, thresholds: SOC.getThresholds() })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Scan failed');
+
+        const a = data.analysis;
+        box.innerHTML = `
+          <div class="indicator-item ${a.verdict === 'PHISHING' ? 'high' : ''}">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <strong class="mono">${SOC.escapeHtml(a.url)}</strong>
+              <div>
+                <span class="mono" style="margin-right:8px;">Risk: <strong>${a.riskScore}/100</strong></span>
+                <span class="badge ${SOC.badgeClass(a.verdict)}">${a.verdict}</span>
+              </div>
+            </div>
+            <div class="text-muted" style="font-size:12px;">
+              ${a.indicators.length ? a.indicators.map(ind => `• ${SOC.escapeHtml(ind.rule)} (+${ind.weight})`).join(' &nbsp; ') : 'No heuristic anomalies triggered.'}
+            </div>
+          </div>
+        `;
+        loadDashboard();
+      } catch (err) {
+        box.innerHTML = `<span class="text-red">${SOC.escapeHtml(err.message)}</span>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Analyze URL';
+      }
+    });
+
+    loadDashboard();
+  </script>
+</body>
+</html>

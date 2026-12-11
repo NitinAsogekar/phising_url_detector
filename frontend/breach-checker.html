@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>K-Anonymity Breach Checker | PHISING_URL_DETECTOR</title>
+  <link rel="stylesheet" href="public/style.css" />
+</head>
+<body>
+  <div id="page-content">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">K-Anonymity SHA-1 Credential Exposure Lookup</div>
+        <span class="badge badge-safe">5-CHAR PREFIX PRIVACY</span>
+      </div>
+      <p class="text-muted" style="margin-bottom:14px;">
+        Your password is hashed locally using WebCrypto <strong>SHA-1</strong>. Only the first <strong>5 hex characters</strong> (prefix) are transmitted to the Have I Been Pwned range API. The full hash never leaves your browser.
+      </p>
+
+      <form id="breach-form" style="display:flex; gap:10px; flex-wrap:wrap;">
+        <input
+          type="password"
+          id="breach-pwd-input"
+          class="input mono"
+          style="flex:1; min-width:260px;"
+          placeholder="Enter password to query breach corpus..."
+          required
+        />
+        <button type="submit" class="btn btn-primary">Query K-Anonymity API</button>
+      </form>
+
+      <div id="hash-telemetry" style="margin-top:16px; display:none;">
+        <div class="grid-2">
+          <div class="stat-card">
+            <div class="stat-label">Transmitted SHA-1 Prefix (5 chars)</div>
+            <div class="stat-value text-cyan" id="sha1-prefix">-----</div>
+            <div class="stat-sub">Sent over TLS to api.pwnedpasswords.com</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Local SHA-1 Suffix (35 chars)</div>
+            <div class="stat-value text-muted" id="sha1-suffix" style="font-size:15px; word-break:break-all;">-----------------------------------</div>
+            <div class="stat-sub">Matched strictly in client RAM</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="breach-verdict-box" style="margin-top:14px;"></div>
+    </div>
+  </div>
+
+  <script src="public/app.js"></script>
+  <script>
+    SOC.renderShell('K-Anonymity Breach Lookup', 'breach-checker.html');
+
+    document.getElementById('breach-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const pwd = document.getElementById('breach-pwd-input').value;
+      const verdictBox = document.getElementById('breach-verdict-box');
+      verdictBox.innerHTML = '<span class="text-muted">Computing local SHA-1 digest and querying k-anonymity range...</span>';
+
+      try {
+        const fullHash = await SOC.sha1Hex(pwd);
+        const prefix = fullHash.slice(0, 5);
+        const suffix = fullHash.slice(5);
+
+        document.getElementById('hash-telemetry').style.display = 'block';
+        document.getElementById('sha1-prefix').textContent = prefix;
+        document.getElementById('sha1-suffix').textContent = suffix;
+
+        const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`);
+        if (!res.ok) throw new Error('HIBP range API unreachable');
+        const text = await res.text();
+
+        const lines = text.split('\n');
+        let foundCount = 0;
+        for (const line of lines) {
+          const [hashSuffix, countStr] = line.trim().split(':');
+          if (hashSuffix === suffix) {
+            foundCount = parseInt(countStr, 10) || 1;
+            break;
+          }
+        }
+
+        if (foundCount > 0) {
+          verdictBox.innerHTML = `
+            <div class="indicator-item high">
+              <strong class="text-red">COMPROMISED CREDENTIAL DETECTED</strong>
+              <p style="margin-top:4px;">This password appeared <strong>${foundCount.toLocaleString()}</strong> times in known data breaches. Do not use it on any account.</p>
+            </div>
+          `;
+        } else {
+          verdictBox.innerHTML = `
+            <div class="indicator-item" style="border-left-color: var(--accent-green);">
+              <strong class="text-green">NO BREACH MATCH FOUND (0 HITS)</strong>
+              <p style="margin-top:4px;">Suffix was not present in the ${lines.length} candidate hashes returned for prefix <span class="mono">${prefix}</span>.</p>
+            </div>
+          `;
+        }
+
+        // Log anonymized audit metadata
+        const stats = SOC.analyzePassword(pwd);
+        await fetch('/api/audits', {
+          method: 'POST',
+          headers: SOC.authHeaders(),
+          body: JSON.stringify({
+            length: stats.length,
+            entropyBits: stats.entropyBits,
+            crackTimeEstimate: stats.crackTimeEstimate,
+            strengthLabel: stats.strengthLabel,
+            breachedCount: foundCount
+          })
+        });
+      } catch (err) {
+        verdictBox.innerHTML = `<span class="text-red">${SOC.escapeHtml(err.message)}</span>`;
+      }
+    });
+  </script>
+</body>
+</html>

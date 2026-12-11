@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Thresholds & DB Maintenance | PHISING_URL_DETECTOR</title>
+  <link rel="stylesheet" href="public/style.css" />
+</head>
+<body>
+  <div id="page-content">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Heuristic Scoring Thresholds (Client Scanner Config)</div>
+        <span class="badge badge-info">LOCAL TUNING</span>
+      </div>
+      <p class="text-muted" style="margin-bottom:14px;">
+        Configure score cutoffs for <span class="mono">SUSPICIOUS</span> and <span class="mono">PHISHING</span> verdicts as well as URL length heuristic sensitivity.
+      </p>
+
+      <form id="thresholds-form" class="grid-3" style="margin-bottom:0; align-items:end;">
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Suspicious Score Cutoff (1–99)</label>
+          <input type="number" id="cfg-suspicious" class="input mono" min="1" max="99" required />
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Phishing Score Cutoff (1–100)</label>
+          <input type="number" id="cfg-phishing" class="input mono" min="1" max="100" required />
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Max Safe URL Length (chars)</label>
+          <div style="display:flex; gap:8px;">
+            <input type="number" id="cfg-maxlen" class="input mono" min="30" max="500" required />
+            <button type="submit" class="btn btn-primary">Save</button>
+            <button type="button" class="btn" id="btn-reset-thresholds">Reset</button>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <div class="card" style="border-color: rgba(239, 68, 68, 0.35);">
+      <div class="card-header">
+        <div class="card-title text-red">Database Collection Maintenance</div>
+        <span class="badge badge-open">DESTRUCTIVE ACTION</span>
+      </div>
+      <p class="text-muted" style="margin-bottom:14px;">
+        Purge test or stale telemetry records from MongoDB collections. Threat rules and analyst user accounts are preserved.
+      </p>
+
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-danger" onclick="purgeCollection('scans')">Purge UrlScan Logs</button>
+        <button type="button" class="btn btn-danger" onclick="purgeCollection('audits')">Purge Password Audit Logs</button>
+        <button type="button" class="btn btn-danger" onclick="purgeCollection('incidents')">Purge Incident Tickets</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="public/app.js"></script>
+  <script>
+    SOC.renderShell('Heuristic Thresholds & DB Maintenance', 'settings.html');
+
+    function loadThresholdInputs() {
+      const cfg = SOC.getThresholds();
+      document.getElementById('cfg-suspicious').value = cfg.suspiciousThreshold;
+      document.getElementById('cfg-phishing').value = cfg.phishingThreshold;
+      document.getElementById('cfg-maxlen').value = cfg.maxLength;
+    }
+
+    document.getElementById('thresholds-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const suspiciousThreshold = Number(document.getElementById('cfg-suspicious').value);
+      const phishingThreshold = Number(document.getElementById('cfg-phishing').value);
+      const maxLength = Number(document.getElementById('cfg-maxlen').value);
+
+      if (suspiciousThreshold >= phishingThreshold) {
+        return SOC.toast('Suspicious threshold must be lower than Phishing threshold', true);
+      }
+
+      SOC.saveThresholds({ suspiciousThreshold, phishingThreshold, maxLength });
+      SOC.toast('Heuristic thresholds saved');
+    });
+
+    document.getElementById('btn-reset-thresholds').addEventListener('click', () => {
+      SOC.saveThresholds({
+        suspiciousThreshold: 30,
+        phishingThreshold: 60,
+        maxLength: 75
+      });
+      loadThresholdInputs();
+      SOC.toast('Thresholds reset to defaults (30 / 60 / 75)');
+    });
+
+    async function purgeCollection(target) {
+      if (!confirm(`Are you sure you want to delete all records in "${target}"?`)) return;
+      try {
+        const res = await fetch('/api/maintenance/purge', {
+          method: 'DELETE',
+          headers: SOC.authHeaders(),
+          body: JSON.stringify({ target })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Purge failed');
+        SOC.toast(data.message);
+      } catch (err) {
+        SOC.toast(err.message, true);
+      }
+    }
+
+    loadThresholdInputs();
+  </script>
+</body>
+</html>

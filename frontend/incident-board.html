@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SOC Incident Triage Board | PHISING_URL_DETECTOR</title>
+  <link rel="stylesheet" href="public/style.css" />
+</head>
+<body>
+  <div id="page-content">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Filter Incident Tickets</div>
+        <button class="btn btn-sm" id="btn-reload-incidents">Refresh Board</button>
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+        <select id="filter-status" class="select" style="max-width:220px;">
+          <option value="ALL">All Statuses</option>
+          <option value="OPEN">OPEN</option>
+          <option value="INVESTIGATING">INVESTIGATING</option>
+          <option value="CONTAINED">CONTAINED</option>
+          <option value="RESOLVED">RESOLVED</option>
+        </select>
+        <input
+          type="text"
+          id="filter-search"
+          class="input mono"
+          style="max-width:320px;"
+          placeholder="Search ticket ID, title, or URL..."
+        />
+      </div>
+    </div>
+
+    <div id="incidents-list">
+      <div class="card"><span class="text-muted">Loading incident tickets...</span></div>
+    </div>
+  </div>
+
+  <script src="public/app.js"></script>
+  <script>
+    SOC.renderShell('SOC Incident Triage Board', 'incident-board.html');
+
+    let allIncidents = [];
+
+    function renderIncidents() {
+      const statusFilter = document.getElementById('filter-status').value;
+      const query = document.getElementById('filter-search').value.trim().toLowerCase();
+      const container = document.getElementById('incidents-list');
+
+      const filtered = allIncidents.filter(inc => {
+        const matchStatus = statusFilter === 'ALL' || inc.status === statusFilter;
+        const matchText =
+          !query ||
+          inc.ticketId.toLowerCase().includes(query) ||
+          inc.title.toLowerCase().includes(query) ||
+          inc.suspiciousUrl.toLowerCase().includes(query);
+        return matchStatus && matchText;
+      });
+
+      if (!filtered.length) {
+        container.innerHTML = '<div class="card"><span class="text-muted">No matching incident tickets found.</span></div>';
+        return;
+      }
+
+      container.innerHTML = filtered.map(inc => `
+        <div class="card" id="inc-card-${inc._id}">
+          <div class="card-header">
+            <div class="card-title">
+              <span class="mono text-cyan">${SOC.escapeHtml(inc.ticketId)}</span>
+              <span>— ${SOC.escapeHtml(inc.title)}</span>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <span class="badge ${SOC.badgeClass(inc.severity)}">${SOC.escapeHtml(inc.severity)}</span>
+              <span class="badge ${SOC.badgeClass(inc.status)}">${SOC.escapeHtml(inc.status)}</span>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-bottom:12px;">
+            <div>
+              <div class="form-label">Suspicious URL</div>
+              <div class="mono" style="font-size:12.5px; word-break:break-all;">${SOC.escapeHtml(inc.suspiciousUrl)}</div>
+            </div>
+            <div>
+              <div class="form-label">Sender / Reporter / Assignee</div>
+              <div class="text-muted" style="font-size:12.5px;">
+                Sender: <span class="mono">${SOC.escapeHtml(inc.senderEmail)}</span> |
+                Reported by: <strong>${SOC.escapeHtml(inc.reportedBy)}</strong> |
+                Assigned: <span class="text-cyan">${SOC.escapeHtml(inc.assignedTo || 'Unassigned')}</span>
+              </div>
+            </div>
+          </div>
+
+          ${inc.description ? `<p class="text-muted" style="margin-bottom:12px; font-size:13px;">${SOC.escapeHtml(inc.description)}</p>` : ''}
+
+          <div class="grid-2" style="margin-bottom:0; align-items:end;">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">Triage Status</label>
+              <select class="select" id="status-${inc._id}">
+                <option value="OPEN" ${inc.status === 'OPEN' ? 'selected' : ''}>OPEN</option>
+                <option value="INVESTIGATING" ${inc.status === 'INVESTIGATING' ? 'selected' : ''}>INVESTIGATING</option>
+                <option value="CONTAINED" ${inc.status === 'CONTAINED' ? 'selected' : ''}>CONTAINED</option>
+                <option value="RESOLVED" ${inc.status === 'RESOLVED' ? 'selected' : ''}>RESOLVED</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">SOC Investigation Notes</label>
+              <div style="display:flex; gap:8px;">
+                <input
+                  type="text"
+                  class="input"
+                  id="notes-${inc._id}"
+                  value="${SOC.escapeHtml(inc.socNotes || '')}"
+                  placeholder="Add IOC containment notes, firewall block ID, etc."
+                />
+                <button type="button" class="btn btn-primary" onclick="updateIncident('${inc._id}')">Save</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function loadIncidents() {
+      try {
+        const res = await fetch('/api/incidents');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to load incidents');
+        allIncidents = data.incidents || [];
+        renderIncidents();
+      } catch (err) {
+        SOC.toast(err.message, true);
+      }
+    }
+
+    async function updateIncident(id) {
+      const status = document.getElementById(`status-${id}`).value;
+      const socNotes = document.getElementById(`notes-${id}`).value;
+      try {
+        const res = await fetch(`/api/incidents/${id}`, {
+          method: 'PATCH',
+          headers: SOC.authHeaders(),
+          body: JSON.stringify({ status, socNotes })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to update incident');
+        SOC.toast(`Updated ticket ${data.incident.ticketId}`);
+        loadIncidents();
+      } catch (err) {
+        SOC.toast(err.message, true);
+      }
+    }
+
+    document.getElementById('filter-status').addEventListener('change', renderIncidents);
+    document.getElementById('filter-search').addEventListener('input', renderIncidents);
+    document.getElementById('btn-reload-incidents').addEventListener('click', loadIncidents);
+
+    loadIncidents();
+  </script>
+</body>
+</html>

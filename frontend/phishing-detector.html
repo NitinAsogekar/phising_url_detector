@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>URL Heuristic Scanner | PHISING_URL_DETECTOR</title>
+  <link rel="stylesheet" href="public/style.css" />
+</head>
+<body>
+  <div id="page-content">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Single URL Heuristic & Threat Rule Scanner</div>
+        <span class="badge badge-info">HEURISTIC + DB RULES</span>
+      </div>
+      <p class="text-muted" style="margin-bottom:14px;">
+        Inspects URL structure, protocol security, raw IP hosts, Punycode IDN homographs, credential masking (`@`), subdomain depth, brand/action lures, and active SOC blacklist rules in MongoDB.
+      </p>
+
+      <form id="url-scan-form" style="display:flex; gap:10px; flex-wrap:wrap;">
+        <input
+          type="text"
+          id="target-url-input"
+          class="input mono"
+          style="flex:1; min-width:280px;"
+          placeholder="https://secure-login.paypa1-security.com/auth/verify?user=1"
+          required
+        />
+        <button type="submit" class="btn btn-primary">Run Heuristic Scan</button>
+      </form>
+
+      <div class="checkbox-row" style="margin-top:12px; margin-bottom:0;">
+        <span class="text-muted" style="font-size:12px;">Quick Samples:</span>
+        <button type="button" class="btn btn-sm sample-url" data-url="http://192.168.1.50/microsoft-login/verify">Raw IP + Auth</button>
+        <button type="button" class="btn btn-sm sample-url" data-url="https://login.apple.com.security-update-verify.xyz/signin">Subdomain Lure</button>
+        <button type="button" class="btn btn-sm sample-url" data-url="https://www.wikipedia.org/wiki/Phishing">Benign Reference</button>
+      </div>
+    </div>
+
+    <div class="card" id="scan-report-card" style="display:none;">
+      <div class="card-header">
+        <div class="card-title">Heuristic Risk Report</div>
+        <span class="badge" id="report-verdict-badge">SAFE</span>
+      </div>
+
+      <div class="grid-3">
+        <div class="stat-card">
+          <div class="stat-label">Composite Risk Score</div>
+          <div class="stat-value text-cyan" id="report-score">0 / 100</div>
+          <div class="meter-track"><div class="meter-fill" id="report-meter"></div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Extracted Hostname</div>
+          <div class="stat-value mono" id="report-host" style="font-size:16px; word-break:break-all;">—</div>
+          <div class="stat-sub" id="report-proto">Protocol: —</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Normalized Target URL</div>
+          <div class="stat-value mono" id="report-url" style="font-size:13px; word-break:break-all;">—</div>
+          <div class="stat-sub">Saved to UrlScan history</div>
+        </div>
+      </div>
+
+      <div class="card-title" style="margin-bottom:10px;">Triggered Heuristic & Threat Indicators</div>
+      <div id="report-indicators"></div>
+    </div>
+  </div>
+
+  <script src="public/app.js"></script>
+  <script>
+    SOC.renderShell('Single URL Heuristic Scanner', 'phishing-detector.html');
+
+    document.querySelectorAll('.sample-url').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.getElementById('target-url-input').value = btn.dataset.url;
+        document.getElementById('url-scan-form').dispatchEvent(new Event('submit'));
+      });
+    });
+
+    document.getElementById('url-scan-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const url = document.getElementById('target-url-input').value.trim();
+      try {
+        const res = await fetch('/api/scan/url', {
+          method: 'POST',
+          headers: SOC.authHeaders(),
+          body: JSON.stringify({ url, thresholds: SOC.getThresholds() })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Scan failed');
+
+        const a = data.analysis;
+        const card = document.getElementById('scan-report-card');
+        card.style.display = 'block';
+
+        const badge = document.getElementById('report-verdict-badge');
+        badge.textContent = a.verdict;
+        badge.className = 'badge ' + SOC.badgeClass(a.verdict);
+
+        document.getElementById('report-score').textContent = `${a.riskScore} / 100`;
+        document.getElementById('report-host').textContent = a.hostname;
+        document.getElementById('report-proto').textContent = `Protocol: ${a.protocol.toUpperCase()}`;
+        document.getElementById('report-url').textContent = a.url;
+
+        const meter = document.getElementById('report-meter');
+        meter.style.width = `${a.riskScore}%`;
+        meter.style.backgroundColor =
+          a.verdict === 'PHISHING' ? '#ef4444' : a.verdict === 'SUSPICIOUS' ? '#f59e0b' : '#10b981';
+
+        const indBox = document.getElementById('report-indicators');
+        if (!a.indicators.length) {
+          indBox.innerHTML = `<div class="indicator-item" style="border-left-color:var(--accent-green);"><strong class="text-green">Clean Heuristic Profile</strong><div class="text-muted" style="font-size:12px;">No suspicious structural patterns or active blacklist hits detected.</div></div>`;
+        } else {
+          indBox.innerHTML = a.indicators.map(ind => `
+            <div class="indicator-item ${ind.weight >= 25 ? 'high' : ''}">
+              <div style="display:flex; justify-content:space-between;">
+                <strong>${SOC.escapeHtml(ind.rule)}</strong>
+                <span class="mono text-amber">+${ind.weight} pts</span>
+              </div>
+              <div class="text-muted" style="font-size:12px; margin-top:3px;">${SOC.escapeHtml(ind.detail)}</div>
+            </div>
+          `).join('');
+        }
+
+        SOC.toast(`Scan complete: ${a.verdict} (${a.riskScore}/100)`);
+      } catch (err) {
+        SOC.toast(err.message, true);
+      }
+    });
+  </script>
+</body>
+</html>

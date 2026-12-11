@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Report Phishing Incident | PHISING_URL_DETECTOR</title>
+  <link rel="stylesheet" href="public/style.css" />
+</head>
+<body>
+  <div id="page-content">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Submit Phishing Incident Ticket</div>
+        <span class="badge badge-open">SOC INTAKE QUEUE</span>
+      </div>
+      <p class="text-muted" style="margin-bottom:14px;">
+        Log suspected phishing URLs, credential-harvesting lures, or spoofed emails directly into MongoDB so analysts can triage and contain them on the Incident Triage Board.
+      </p>
+
+      <form id="incident-form">
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label">Incident Title</label>
+            <input
+              type="text"
+              id="inc-title"
+              class="input"
+              placeholder="e.g., Fake Microsoft 365 MFA Reset Email"
+              required
+            />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Severity Level</label>
+            <select id="inc-severity" class="select">
+              <option value="LOW">LOW</option>
+              <option value="MEDIUM" selected>MEDIUM</option>
+              <option value="HIGH">HIGH</option>
+              <option value="CRITICAL">CRITICAL</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label">Suspicious / Phishing URL</label>
+            <input
+              type="text"
+              id="inc-url"
+              class="input mono"
+              placeholder="https://login-microsoft365-verify.example.com/auth"
+              required
+            />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Sender Email / Source Address</label>
+            <input
+              type="text"
+              id="inc-sender"
+              class="input mono"
+              placeholder="noreply@spoofed-domain.test"
+            />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Context, Lure Details & Observed Behavior</label>
+          <textarea
+            id="inc-description"
+            class="textarea"
+            placeholder="Include email subject, target department, redirect chain notes, or affected users..."
+          ></textarea>
+        </div>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button type="submit" class="btn btn-primary">Create Incident Ticket</button>
+          <a href="incident-board.html" class="btn">Open Triage Board</a>
+        </div>
+      </form>
+
+      <div id="ticket-confirmation" style="margin-top:16px;"></div>
+    </div>
+  </div>
+
+  <script src="public/app.js"></script>
+  <script>
+    SOC.renderShell('Report Phishing Incident', 'incident-report.html');
+
+    document.getElementById('incident-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const box = document.getElementById('ticket-confirmation');
+
+      try {
+        const res = await fetch('/api/incidents', {
+          method: 'POST',
+          headers: SOC.authHeaders(),
+          body: JSON.stringify({
+            title: document.getElementById('inc-title').value.trim(),
+            suspiciousUrl: document.getElementById('inc-url').value.trim(),
+            senderEmail: document.getElementById('inc-sender').value.trim() || 'Unknown',
+            severity: document.getElementById('inc-severity').value,
+            description: document.getElementById('inc-description').value.trim()
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to submit incident');
+
+        const inc = data.incident;
+        box.innerHTML = `
+          <div class="indicator-item" style="border-left-color:var(--accent-green);">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong class="text-green">Incident Logged: <span class="mono">${SOC.escapeHtml(inc.ticketId)}</span></strong>
+              <span class="badge ${SOC.badgeClass(inc.status)}">${SOC.escapeHtml(inc.status)}</span>
+            </div>
+            <p class="text-muted" style="margin-top:6px; font-size:12.5px;">
+              Ticket for <strong>${SOC.escapeHtml(inc.title)}</strong> is now live on the <a href="incident-board.html">SOC Incident Triage Board</a>.
+            </p>
+          </div>
+        `;
+        document.getElementById('incident-form').reset();
+        SOC.toast(`Incident ${inc.ticketId} created`);
+      } catch (err) {
+        SOC.toast(err.message, true);
+      }
+    });
+  </script>
+</body>
+</html>

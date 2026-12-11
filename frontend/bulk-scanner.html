@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bulk URL & Link Extractor | PHISING_URL_DETECTOR</title>
+  <link rel="stylesheet" href="public/style.css" />
+</head>
+<body>
+  <div id="page-content">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Batch URL Scanner & Raw Text Link Extractor</div>
+        <span class="badge badge-info">UP TO 50 URLS / BATCH</span>
+      </div>
+      <p class="text-muted" style="margin-bottom:12px;">
+        Paste raw phishing email bodies, log lines, or newline-separated URLs. The extractor automatically parses `http://` and `https://` links, deduplicates them, and runs batch heuristic evaluation against MongoDB.
+      </p>
+
+      <div class="form-group">
+        <label class="form-label">Raw Email / Log / URL List</label>
+        <textarea
+          id="bulk-input"
+          class="textarea mono"
+          placeholder="Urgent: Verify your account at http://paypa1-security.com/login-verify or visit https://10.0.0.8/update-billing&#10;https://example.com/safe-page"
+        ></textarea>
+      </div>
+
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button type="button" class="btn" id="btn-extract-only">Extract & Preview URLs</button>
+        <button type="button" class="btn btn-primary" id="btn-run-bulk">Scan All Extracted URLs</button>
+      </div>
+    </div>
+
+    <div class="card" id="bulk-results-card" style="display:none;">
+      <div class="card-header">
+        <div class="card-title">Batch Scan Results (<span id="bulk-count" class="mono text-cyan">0</span>)</div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>URL</th>
+              <th>Hostname</th>
+              <th>Score</th>
+              <th>Verdict</th>
+              <th>Top Trigger</th>
+            </tr>
+          </thead>
+          <tbody id="bulk-results-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script src="public/app.js"></script>
+  <script>
+    SOC.renderShell('Bulk URL & Link Extractor', 'bulk-scanner.html');
+
+    function extractUrlsFromText(text) {
+      const regex = /(https?:\/\/[^\s"'<>()]+|www\.[^\s"'<>()]+)/gi;
+      const matches = text.match(regex) || [];
+      const cleaned = matches.map(u => u.replace(/[.,;!?]+$/, ''));
+      return [...new Set(cleaned)];
+    }
+
+    document.getElementById('btn-extract-only').addEventListener('click', () => {
+      const raw = document.getElementById('bulk-input').value;
+      const urls = extractUrlsFromText(raw);
+      if (!urls.length) return SOC.toast('No URLs found in input text', true);
+      document.getElementById('bulk-input').value = urls.join('\n');
+      SOC.toast(`Extracted ${urls.length} unique URL(s)`);
+    });
+
+    document.getElementById('btn-run-bulk').addEventListener('click', async () => {
+      const raw = document.getElementById('bulk-input').value;
+      let urls = extractUrlsFromText(raw);
+      if (!urls.length) {
+        urls = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      }
+      if (!urls.length) return SOC.toast('Provide at least one URL to scan', true);
+
+      try {
+        const res = await fetch('/api/scan/bulk', {
+          method: 'POST',
+          headers: SOC.authHeaders(),
+          body: JSON.stringify({ urls, thresholds: SOC.getThresholds() })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Bulk scan failed');
+
+        const card = document.getElementById('bulk-results-card');
+        card.style.display = 'block';
+        document.getElementById('bulk-count').textContent = data.count;
+
+        document.getElementById('bulk-results-body').innerHTML = data.results.map(r => {
+          const topRule = r.indicators && r.indicators.length ? r.indicators[0].rule : 'None';
+          return `
+            <tr>
+              <td class="mono" style="max-width:320px; word-break:break-all;">${SOC.escapeHtml(r.url)}</td>
+              <td class="mono">${SOC.escapeHtml(r.hostname || '—')}</td>
+              <td class="mono">${r.riskScore ?? 0}/100</td>
+              <td><span class="badge ${SOC.badgeClass(r.verdict)}">${SOC.escapeHtml(r.verdict)}</span></td>
+              <td class="text-muted">${SOC.escapeHtml(topRule)}</td>
+            </tr>
+          `;
+        }).join('');
+
+        SOC.toast(`Completed batch scan of ${data.count} URLs`);
+      } catch (err) {
+        SOC.toast(err.message, true);
+      }
+    });
+  </script>
+</body>
+</html>

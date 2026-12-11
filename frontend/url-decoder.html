@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>URL & Punycode Unmasker | PHISING_URL_DETECTOR</title>
+  <link rel="stylesheet" href="public/style.css" />
+</head>
+<body>
+  <div id="page-content">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">URL Percent-Decoding, Query Redirect & Base64 Unmasker</div>
+        <span class="badge badge-info">CLIENT FORENSICS</span>
+      </div>
+      <p class="text-muted" style="margin-bottom:12px;">
+        Safely decodes percent-encoded URLs, inspects redirect query parameters (`url=`, `redirect=`, `next=`, `target=`, `return=`), and extracts Base64-encoded segments without visiting the target site.
+      </p>
+
+      <div class="form-group">
+        <label class="form-label">Encoded or Obfuscated URL</label>
+        <input
+          type="text"
+          id="decode-url-input"
+          class="input mono"
+          placeholder="https://redirector.example.com/auth?redirect=https%3A%2F%2Fevil-login.test%2Fsession"
+        />
+      </div>
+      <button type="button" class="btn btn-primary" id="btn-decode-url">Unmask URL Components</button>
+
+      <div id="decode-output" style="margin-top:16px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Base64 Payload Decoder</div>
+      </div>
+      <div class="grid-2" style="margin-bottom:0;">
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Base64 String</label>
+          <input type="text" id="b64-input" class="input mono" placeholder="aHR0cHM6Ly9leGFtcGxlLmNvbS9waGlzaA==" />
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Decoded UTF-8 Output</label>
+          <input type="text" id="b64-output" class="input mono" readonly placeholder="Decoded text appears here..." />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="public/app.js"></script>
+  <script>
+    SOC.renderShell('URL, Redirect & Base64 Unmasker', 'url-decoder.html');
+
+    document.getElementById('btn-decode-url').addEventListener('click', () => {
+      const raw = document.getElementById('decode-url-input').value.trim();
+      const out = document.getElementById('decode-output');
+      if (!raw) return SOC.toast('Enter a URL to unmask', true);
+
+      let decodedOnce = raw;
+      try { decodedOnce = decodeURIComponent(raw); } catch (_) {}
+
+      let decodedTwice = decodedOnce;
+      try { decodedTwice = decodeURIComponent(decodedOnce); } catch (_) {}
+
+      let parsedInfo = '';
+      try {
+        const u = new URL(decodedTwice.startsWith('http') ? decodedTwice : 'http://' + decodedTwice);
+        const redirectKeys = ['url', 'redirect', 'redirect_uri', 'next', 'target', 'return', 'dest', 'continue'];
+        const foundRedirects = [];
+        for (const [k, v] of u.searchParams.entries()) {
+          if (redirectKeys.includes(k.toLowerCase()) || /^https?:\/\//i.test(v)) {
+            foundRedirects.push(`${k} → ${v}`);
+          }
+        }
+        parsedInfo = `
+          <div class="indicator-item ${foundRedirects.length ? 'high' : ''}">
+            <strong>Host & Path Breakdown</strong>
+            <div class="mono text-muted" style="font-size:12px; margin-top:4px;">
+              Host: ${SOC.escapeHtml(u.hostname)} | Path: ${SOC.escapeHtml(u.pathname)}
+            </div>
+            <div style="margin-top:6px; font-size:12px;">
+              ${foundRedirects.length
+                ? `<span class="text-amber"><strong>Embedded Redirect / URL Params:</strong> ${SOC.escapeHtml(foundRedirects.join(' ; '))}</span>`
+                : '<span class="text-green">No nested redirect parameters detected.</span>'}
+            </div>
+          </div>
+        `;
+      } catch (_) {}
+
+      out.innerHTML = `
+        <div class="indicator-item">
+          <strong>Percent-Decoded Stages</strong>
+          <div class="mono" style="font-size:12px; margin-top:6px; word-break:break-all;">
+            <div><span class="text-muted">Stage 1:</span> ${SOC.escapeHtml(decodedOnce)}</div>
+            <div style="margin-top:4px;"><span class="text-cyan">Stage 2:</span> ${SOC.escapeHtml(decodedTwice)}</div>
+          </div>
+        </div>
+        ${parsedInfo}
+      `;
+    });
+
+    document.getElementById('b64-input').addEventListener('input', (e) => {
+      const val = e.target.value.trim();
+      const out = document.getElementById('b64-output');
+      if (!val) { out.value = ''; return; }
+      try {
+        const bin = atob(val.replace(/-/g, '+').replace(/_/g, '/'));
+        const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+        out.value = new TextDecoder().decode(bytes);
+      } catch (_) {
+        out.value = '[Invalid Base64 sequence]';
+      }
+    });
+  </script>
+</body>
+</html>

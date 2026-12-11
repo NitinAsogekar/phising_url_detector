@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SOC Defense Wiki | PHISING_URL_DETECTOR</title>
+  <link rel="stylesheet" href="public/style.css" />
+</head>
+<body>
+  <div id="page-content">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Search SOC Phishing & Credential Defense Playbook</div>
+        <span class="badge badge-info">ANALYST FIELD GUIDE</span>
+      </div>
+      <input
+        type="text"
+        id="wiki-search"
+        class="input"
+        placeholder="Filter playbooks (e.g., Punycode, DMARC, Typosquatting, K-Anonymity, Passkeys)..."
+      />
+    </div>
+
+    <div id="wiki-entries">
+      <div class="card wiki-item" data-tags="punycode idn homograph xn-- domain spoofing">
+        <div class="card-header">
+          <div class="card-title">1. IDN Homograph & Punycode Attacks (`xn--`)</div>
+          <span class="badge badge-phishing">HIGH RISK</span>
+        </div>
+        <p class="text-muted">
+          Attackers register internationalized domains containing look-alike Cyrillic, Greek, or Latin characters that visually mimic trusted brands. Browsers encode these as ASCII labels prefixed with <span class="mono text-cyan">xn--</span>. Always inspect the punycode hostname and enforce FIDO2/WebAuthn passkeys bound to the exact origin.
+        </p>
+      </div>
+
+      <div class="card wiki-item" data-tags="spf dkim dmarc email spoofing authentication headers">
+        <div class="card-header">
+          <div class="card-title">2. SPF, DKIM & DMARC Alignment Triage</div>
+          <span class="badge badge-suspicious">EMAIL DEFENSE</span>
+        </div>
+        <p class="text-muted">
+          <strong>SPF</strong> verifies authorized sending IPs; <strong>DKIM</strong> proves cryptographic message integrity; <strong>DMARC</strong> enforces domain alignment between the RFC5322 <span class="mono">From</span> header and SPF/DKIM authenticated domains. Watch for <span class="mono">dmarc=fail</span> or mismatched <span class="mono">Return-Path</span> domains.
+        </p>
+      </div>
+
+      <div class="card wiki-item" data-tags="redirect open redirect base64 url encoding obfuscation">
+        <div class="card-header">
+          <div class="card-title">3. Open Redirects & Multi-Stage Obfuscation</div>
+          <span class="badge badge-suspicious">URL FORENSICS</span>
+        </div>
+        <p class="text-muted">
+          Phishing lures often chain legitimate corporate or cloud redirectors (<span class="mono">?redirect=</span>, <span class="mono">?next=</span>) or percent/Base64-encoded payloads to bypass naive URL filters. Decode query parameters before visiting or detonating any link.
+        </p>
+      </div>
+
+      <div class="card wiki-item" data-tags="password entropy shannon k-anonymity breach credentials mfa">
+        <div class="card-header">
+          <div class="card-title">4. High-Entropy Passphrases, K-Anonymity & Phishing-Resistant MFA</div>
+          <span class="badge badge-safe">IDENTITY HYGIENE</span>
+        </div>
+        <p class="text-muted">
+          Favor long, high-entropy passphrases or random CSPRNG secrets (16+ characters), verify credentials against breach corpora via k-anonymity prefix queries, and pair accounts with phishing-resistant MFA (FIDO2 security keys / passkeys) that resist real-time adversary-in-the-middle proxies.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script src="public/app.js"></script>
+  <script>
+    SOC.renderShell('Phishing & Password Defense Wiki', 'security-guide.html');
+
+    document.getElementById('wiki-search').addEventListener('input', (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      document.querySelectorAll('.wiki-item').forEach(card => {
+        const hay = (card.textContent + ' ' + (card.dataset.tags || '')).toLowerCase();
+        card.style.display = !q || hay.includes(q) ? 'block' : 'none';
+      });
+    });
+  </script>
+</body>
+</html>

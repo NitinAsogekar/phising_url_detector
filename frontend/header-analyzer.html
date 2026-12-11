@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Email Header Spoofing Inspector | PHISING_URL_DETECTOR</title>
+  <link rel="stylesheet" href="public/style.css" />
+</head>
+<body>
+  <div id="page-content">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Email Authentication (SPF / DKIM / DMARC) Header Inspector</div>
+        <span class="badge badge-info">SPOOFING TRIAGE</span>
+      </div>
+      <p class="text-muted" style="margin-bottom:12px;">
+        Paste raw SMTP / email headers to inspect `Authentication-Results`, `Received-SPF`, `DKIM-Signature`, `From` vs. `Return-Path` alignment, and `Received` hop chains.
+      </p>
+
+      <div class="form-group">
+        <label class="form-label">Raw Email Headers</label>
+        <textarea
+          id="headers-input"
+          class="textarea mono"
+          style="min-height:160px;"
+          placeholder="From: &quot;IT Helpdesk&quot; &lt;support@company-alert.com&gt;&#10;Return-Path: &lt;mailer@external-relay.net&gt;&#10;Authentication-Results: mx.google.com; spf=fail (sender IP is 185.220.101.4); dkim=none; dmarc=fail action=none"
+        ></textarea>
+      </div>
+      <button type="button" class="btn btn-primary" id="btn-analyze-headers">Inspect Headers</button>
+    </div>
+
+    <div class="card" id="header-results-card" style="display:none;">
+      <div class="card-header">
+        <div class="card-title">Header Forensic Findings</div>
+        <span class="badge" id="header-spoof-badge">LOW RISK</span>
+      </div>
+      <div class="grid-3" id="auth-summary-cards"></div>
+      <div id="header-findings-list" style="margin-top:12px;"></div>
+    </div>
+  </div>
+
+  <script src="public/app.js"></script>
+  <script>
+    SOC.renderShell('Email Header Spoofing Inspector', 'header-analyzer.html');
+
+    document.getElementById('btn-analyze-headers').addEventListener('click', () => {
+      const raw = document.getElementById('headers-input').value;
+      if (!raw.trim()) return SOC.toast('Paste email headers to inspect', true);
+
+      const lower = raw.toLowerCase();
+      const spfFail = /spf=(fail|softfail|permerror)/.test(lower) || /received-spf:\s*(fail|softfail)/i.test(raw);
+      const spfPass = /spf=pass/.test(lower);
+
+      const dkimFail = /dkim=(fail|permerror|temperror)/.test(lower);
+      const dkimPass = /dkim=pass/.test(lower) || /dkim-signature:/i.test(raw);
+
+      const dmarcFail = /dmarc=(fail|quarantine|reject)/.test(lower);
+      const dmarcPass = /dmarc=pass/.test(lower);
+
+      const fromMatch = raw.match(/^From:\s*(.+)$/mi);
+      const retMatch = raw.match(/^Return-Path:\s*(.+)$/mi);
+      const receivedHops = (raw.match(/^Received:/gmi) || []).length;
+
+      let riskPoints = 0;
+      const findings = [];
+
+      if (spfFail) { riskPoints += 35; findings.push({ level: 'high', text: 'SPF validation failed or softfailed — sending server is not authorized for the domain.' }); }
+      if (dkimFail || (!dkimPass && lower.includes('dkim'))) { riskPoints += 25; findings.push({ level: 'high', text: 'DKIM signature missing or failed verification — message integrity cannot be confirmed.' }); }
+      if (dmarcFail) { riskPoints += 35; findings.push({ level: 'high', text: 'DMARC policy check failed — high probability of header spoofing.' }); }
+
+      if (fromMatch && retMatch) {
+        const fromDomain = (fromMatch[1].match(/@([a-zA-Z0-9.-]+)/) || [])[1]?.toLowerCase();
+        const retDomain = (retMatch[1].match(/@([a-zA-Z0-9.-]+)/) || [])[1]?.toLowerCase();
+        if (fromDomain && retDomain && fromDomain !== retDomain) {
+          riskPoints += 20;
+          findings.push({ level: 'warn', text: `Domain mismatch between From (${fromDomain}) and Return-Path (${retDomain}).` });
+        }
+      }
+
+      findings.push({ level: 'info', text: `Detected ${receivedHops} "Received" mail relay hop(s) in header chain.` });
+
+      document.getElementById('header-results-card').style.display = 'block';
+      const spoofBadge = document.getElementById('header-spoof-badge');
+      if (riskPoints >= 50) {
+        spoofBadge.textContent = 'HIGH SPOOFING RISK';
+        spoofBadge.className = 'badge badge-phishing';
+      } else if (riskPoints >= 20) {
+        spoofBadge.textContent = 'SUSPICIOUS ALIGNMENT';
+        spoofBadge.className = 'badge badge-suspicious';
+      } else {
+        spoofBadge.textContent = 'ALIGNED / LOW RISK';
+        spoofBadge.className = 'badge badge-safe';
+      }
+
+      document.getElementById('auth-summary-cards').innerHTML = `
+        <div class="stat-card">
+          <div class="stat-label">SPF Status</div>
+          <div class="stat-value ${spfFail ? 'text-red' : spfPass ? 'text-green' : 'text-amber'}" style="font-size:20px;">
+            ${spfFail ? 'FAIL / SOFTFAIL' : spfPass ? 'PASS' : 'UNCONFIRMED'}
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">DKIM Status</div>
+          <div class="stat-value ${dkimFail ? 'text-red' : dkimPass ? 'text-green' : 'text-amber'}" style="font-size:20px;">
+            ${dkimFail ? 'FAIL' : dkimPass ? 'PASS / PRESENT' : 'NONE / UNCONFIRMED'}
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">DMARC Status</div>
+          <div class="stat-value ${dmarcFail ? 'text-red' : dmarcPass ? 'text-green' : 'text-amber'}" style="font-size:20px;">
+            ${dmarcFail ? 'FAIL' : dmarcPass ? 'PASS' : 'UNCONFIRMED'}
+          </div>
+        </div>
+      `;
+
+      document.getElementById('header-findings-list').innerHTML = findings.map(f => `
+        <div class="indicator-item ${f.level === 'high' ? 'high' : ''}">
+          ${SOC.escapeHtml(f.text)}
+        </div>
+      `).join('');
+    });
+  </script>
+</body>
+</html>

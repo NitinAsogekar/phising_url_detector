@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Threat Rules Manager | PHISING_URL_DETECTOR</title>
+  <link rel="stylesheet" href="public/style.css" />
+</head>
+<body>
+  <div id="page-content">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Add Custom Phishing Threat Rule</div>
+        <span class="badge badge-info">MONGODB CRUD</span>
+      </div>
+      <form id="add-rule-form" class="grid-4" style="margin-bottom:0; align-items:end;">
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Rule Type</label>
+          <select id="rule-type" class="select">
+            <option value="domain">Domain</option>
+            <option value="keyword">URL / Path Keyword</option>
+            <option value="tld">Top-Level Domain (TLD)</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Match Value</label>
+          <input type="text" id="rule-value" class="input mono" placeholder="e.g. secure-auth.ru or .zip" required />
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Severity</label>
+          <select id="rule-severity" class="select">
+            <option value="LOW">LOW (+10)</option>
+            <option value="MEDIUM">MEDIUM (+20)</option>
+            <option value="HIGH" selected>HIGH (+30)</option>
+            <option value="CRITICAL">CRITICAL (+50)</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Analyst Notes</label>
+          <div style="display:flex; gap:8px;">
+            <input type="text" id="rule-notes" class="input" placeholder="Campaign context" />
+            <button type="submit" class="btn btn-primary">Add</button>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Active & Inactive SOC Threat Rules</div>
+        <button class="btn btn-sm" id="refresh-rules-btn">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th>Value</th>
+              <th>Severity</th>
+              <th>Notes</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="rules-table-body">
+            <tr><td colspan="6" class="text-muted">Loading threat rules...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script src="public/app.js"></script>
+  <script>
+    SOC.renderShell('Threat Rules & Blacklist CRUD', 'threat-rules.html');
+
+    async function loadRules() {
+      try {
+        const res = await fetch('/api/rules');
+        const data = await res.json();
+        const tbody = document.getElementById('rules-table-body');
+        if (!data.rules.length) {
+          tbody.innerHTML = '<tr><td colspan="6" class="text-muted">No custom rules defined.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = data.rules.map(r => `
+          <tr>
+            <td><span class="badge badge-info">${SOC.escapeHtml(r.type)}</span></td>
+            <td class="mono text-cyan">${SOC.escapeHtml(r.value)}</td>
+            <td><span class="badge ${SOC.badgeClass(r.severity)}">${SOC.escapeHtml(r.severity)}</span></td>
+            <td class="text-muted">${SOC.escapeHtml(r.notes || '—')}</td>
+            <td>
+              <span class="badge ${r.active ? 'badge-safe' : 'badge-open'}">${r.active ? 'ACTIVE' : 'DISABLED'}</span>
+            </td>
+            <td style="display:flex; gap:6px;">
+              <button class="btn btn-sm" onclick="toggleRule('${r._id}')">${r.active ? 'Disable' : 'Enable'}</button>
+              <button class="btn btn-sm btn-danger" onclick="deleteRule('${r._id}')">Delete</button>
+            </td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        SOC.toast(err.message, true);
+      }
+    }
+
+    async function toggleRule(id) {
+      const res = await fetch(`/api/rules/${id}/toggle`, { method: 'PATCH', headers: SOC.authHeaders() });
+      if (res.ok) { SOC.toast('Rule status updated'); loadRules(); }
+    }
+
+    async function deleteRule(id) {
+      const res = await fetch(`/api/rules/${id}`, { method: 'DELETE', headers: SOC.authHeaders() });
+      if (res.ok) { SOC.toast('Rule deleted'); loadRules(); }
+    }
+
+    document.getElementById('add-rule-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await fetch('/api/rules', {
+          method: 'POST',
+          headers: SOC.authHeaders(),
+          body: JSON.stringify({
+            type: document.getElementById('rule-type').value,
+            value: document.getElementById('rule-value').value.trim(),
+            severity: document.getElementById('rule-severity').value,
+            notes: document.getElementById('rule-notes').value.trim()
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to add rule');
+        document.getElementById('rule-value').value = '';
+        document.getElementById('rule-notes').value = '';
+        SOC.toast('Threat rule added to database');
+        loadRules();
+      } catch (err) {
+        SOC.toast(err.message, true);
+      }
+    });
+
+    document.getElementById('refresh-rules-btn').addEventListener('click', loadRules);
+    loadRules();
+  </script>
+</body>
+</html>
